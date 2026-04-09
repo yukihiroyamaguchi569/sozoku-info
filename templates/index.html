@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>法定相続情報一覧図 PDF生成</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <h1>法定相続情報一覧図 PDF生成</h1>
+    <p class="lead">情報整理シートを読み込み、相続人を線でつないだPDFを生成します。</p>
+
+    <section class="panel">
+      <h2>1. 情報整理シート</h2>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".docx">
+        <span id="dropText">.docx を選択またはドロップ</span>
+      </label>
+      <p class="error" id="parseError"></p>
+    </section>
+
+    <section class="panel" id="editor" hidden>
+      <h2>2. 内容確認</h2>
+
+      <h3>被相続人</h3>
+      <div class="grid">
+        <label>氏名<input id="d_name"></label>
+        <label>生年月日<input id="d_birth"></label>
+        <label>死亡年月日<input id="d_death"></label>
+        <label class="wide">最後の住所<input id="d_address"></label>
+        <label class="wide">最後の本籍<input id="d_domicile"></label>
+      </div>
+
+      <div class="section-title">
+        <h3>相続人</h3>
+        <button type="button" class="secondary" onclick="addHeir()">相続人を追加</button>
+      </div>
+      <div id="heirs"></div>
+
+      <h3>作成者</h3>
+      <div class="grid">
+        <label>作成日<input id="c_date"></label>
+        <label>氏名<input id="c_name"></label>
+        <label class="wide">住所<input id="c_address"></label>
+      </div>
+
+      <p class="error" id="generateError"></p>
+      <button type="button" class="primary" id="generateButton" onclick="generatePdf()">PDFを生成</button>
+    </section>
+  </main>
+
+<script>
+const spouseRels = new Set(["妻", "夫", "配偶者"]);
+let heirs = [];
+
+const fileInput = document.getElementById("file");
+const drop = document.getElementById("drop");
+const dropText = document.getElementById("dropText");
+
+fileInput.addEventListener("change", () => {
+  if (fileInput.files[0]) parseFile(fileInput.files[0]);
+});
+drop.addEventListener("dragover", event => {
+  event.preventDefault();
+  drop.classList.add("active");
+});
+drop.addEventListener("dragleave", () => drop.classList.remove("active"));
+drop.addEventListener("drop", event => {
+  event.preventDefault();
+  drop.classList.remove("active");
+  if (event.dataTransfer.files[0]) parseFile(event.dataTransfer.files[0]);
+});
+
+async function parseFile(file) {
+  const error = document.getElementById("parseError");
+  error.textContent = "";
+  dropText.textContent = `読み込み中: ${file.name}`;
+
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch("/parse", { method: "POST", body });
+  const data = await response.json();
+  if (!response.ok) {
+    error.textContent = data.error || "読み取りに失敗しました。";
+    dropText.textContent = ".docx を選択またはドロップ";
+    return;
+  }
+
+  dropText.textContent = file.name;
+  fillForm(data);
+  document.getElementById("editor").hidden = false;
+}
+
+function fillForm(data) {
+  const d = data.decedent || {};
+  document.getElementById("d_name").value = d.name || "";
+  document.getElementById("d_birth").value = d.birth_date || "";
+  document.getElementById("d_death").value = d.death_date || "";
+  document.getElementById("d_address").value = d.last_address || "";
+  document.getElementById("d_domicile").value = d.last_domicile || "";
+
+  const c = data.creator || {};
+  document.getElementById("c_date").value = c.date || "";
+  document.getElementById("c_name").value = c.name || "";
+  document.getElementById("c_address").value = c.address || "";
+
+  heirs = (data.heirs || []).map((heir, index) => ({
+    name: heir.name || "",
+    address: heir.address || "",
+    relationship: heir.relationship || "",
+    birth_date: heir.birth_date || "",
+    is_applicant: Boolean(heir.is_applicant) || index === 0
+  }));
+  if (!heirs.some(heir => heir.is_applicant) && heirs[0]) heirs[0].is_applicant = true;
+  renderHeirs();
+}
+
+function renderHeirs() {
+  const target = document.getElementById("heirs");
+  target.innerHTML = "";
+  heirs.forEach((heir, index) => {
+    const row = document.createElement("article");
+    row.className = "heir";
+    row.innerHTML = `
+      <div class="heir-head">
+        <strong>相続人 ${index + 1}</strong>
+        <label class="radio"><input type="radio" name="applicant" ${heir.is_applicant ? "checked" : ""} onchange="setApplicant(${index})">申出人</label>
+        <button type="button" class="text-button" onclick="removeHeir(${index})">削除</button>
+      </div>
+      <div class="grid">
+        <label>氏名<input value="${escapeHtml(heir.name)}" oninput="heirs[${index}].name = this.value"></label>
+        <label>続柄<input value="${escapeHtml(heir.relationship)}" oninput="heirs[${index}].relationship = this.value"></label>
+        <label>生年月日<input value="${escapeHtml(heir.birth_date)}" oninput="heirs[${index}].birth_date = this.value"></label>
+        <label class="wide">住所<input value="${escapeHtml(heir.address)}" oninput="heirs[${index}].address = this.value"></label>
+      </div>
+    `;
+    target.appendChild(row);
+  });
+}
+
+function setApplicant(index) {
+  heirs.forEach((heir, heirIndex) => heir.is_applicant = heirIndex === index);
+  renderHeirs();
+}
+
+function addHeir() {
+  heirs.push({ name: "", address: "", relationship: "子", birth_date: "", is_applicant: heirs.length === 0 });
+  renderHeirs();
+}
+
+function removeHeir(index) {
+  heirs.splice(index, 1);
+  if (heirs.length && !heirs.some(heir => heir.is_applicant)) heirs[0].is_applicant = true;
+  renderHeirs();
+}
+
+async function generatePdf() {
+  const error = document.getElementById("generateError");
+  const button = document.getElementById("generateButton");
+  error.textContent = "";
+
+  const payload = {
+    decedent: {
+      name: document.getElementById("d_name").value.trim(),
+      birth_date: document.getElementById("d_birth").value.trim(),
+      death_date: document.getElementById("d_death").value.trim(),
+      last_address: document.getElementById("d_address").value.trim(),
+      last_domicile: document.getElementById("d_domicile").value.trim()
+    },
+    heirs,
+    creator: {
+      date: document.getElementById("c_date").value.trim(),
+      name: document.getElementById("c_name").value.trim(),
+      address: document.getElementById("c_address").value.trim()
+    }
+  };
+
+  button.disabled = true;
+  button.textContent = "生成中";
+  try {
+    const body = new FormData();
+    body.append("payload", JSON.stringify(payload));
+    const response = await fetch("/generate", { method: "POST", body });
+    if (!response.ok) {
+      const data = await response.json();
+      error.textContent = data.error || "PDF生成に失敗しました。";
+      return;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "法定相続情報一覧図.pdf";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } finally {
+    button.disabled = false;
+    button.textContent = "PDFを生成";
+  }
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+</script>
+</body>
+</html>

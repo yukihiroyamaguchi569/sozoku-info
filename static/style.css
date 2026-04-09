@@ -1,0 +1,173 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f6f7f9;
+  color: #1f2328;
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+}
+
+.page {
+  width: min(920px, calc(100% - 32px));
+  margin: 32px auto 56px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+}
+
+h2 {
+  margin: 0 0 18px;
+  font-size: 18px;
+}
+
+h3 {
+  margin: 22px 0 12px;
+  font-size: 15px;
+}
+
+.lead {
+  margin: 0 0 24px;
+  color: #57606a;
+}
+
+.panel {
+  margin: 0 0 18px;
+  padding: 22px;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.drop {
+  display: block;
+  padding: 34px 20px;
+  border: 2px dashed #8c959f;
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+  background: #f6f8fa;
+}
+
+.drop.active,
+.drop:hover {
+  border-color: #0969da;
+  background: #eef6ff;
+}
+
+.drop input {
+  display: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: #424a53;
+}
+
+input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid #c9d1d9;
+  border-radius: 6px;
+  font: inherit;
+  color: #1f2328;
+  background: #fff;
+}
+
+input:focus {
+  outline: 2px solid #b6d7ff;
+  border-color: #0969da;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.section-title,
+.heir-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.section-title h3,
+.heir-head strong {
+  margin-right: auto;
+}
+
+.heir {
+  margin: 0 0 12px;
+  padding: 16px;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  background: #f6f8fa;
+}
+
+.radio {
+  display: flex;
+  grid-template-columns: none;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.radio input {
+  width: auto;
+  min-height: auto;
+}
+
+button {
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.primary {
+  min-width: 180px;
+  min-height: 44px;
+  margin-top: 8px;
+  background: #116329;
+  color: #fff;
+  font-weight: 700;
+}
+
+.primary:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.secondary {
+  padding: 8px 12px;
+  background: #0969da;
+  color: #fff;
+}
+
+.text-button {
+  padding: 6px 8px;
+  background: transparent;
+  color: #cf222e;
+}
+
+.error {
+  min-height: 20px;
+  color: #cf222e;
+}
+
+@media (max-width: 720px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
