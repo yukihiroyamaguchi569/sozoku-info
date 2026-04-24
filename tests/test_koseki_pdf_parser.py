@@ -180,6 +180,34 @@ def test_attached_ledger_fills_address():
         assert heir["address"], f"{heir['name']} の住所が空"
 
 
+def test_decedent_requires_both_name_and_death_date():
+    """Regression: 死亡日だけ取れて氏名抽出が失敗した場合、decedentを空のまま確定させない。"""
+    from koseki_pdf_parser import _extract_koseki_common
+
+    # Block with 死亡日 but no parseable 名 (no "名 xxx" and no 【氏名】/【名】 tag)
+    text = (
+        "全部事項証明\n"
+        "本籍 千葉県千葉市中央区中央一丁目2番地\n"
+        "氏名 山田 太郎\n"
+        "戸籍に記録されている者\n"
+        "除籍\n"
+        "【生年月日】昭和45年4月1日\n"
+        "【続柄】長男\n"
+        "死亡 【死亡日】令和5年10月15日\n"
+        "戸籍に記録されている者\n"
+        "名 桜\n"
+        "【生年月日】昭和48年7月7日\n"
+        "【続柄】妻\n"
+    )
+    result = _extract_koseki_common(text)
+    # decedentが空のまま確定せず、桜が誤ってheirに入っていない(=桜がheirに正しく入る)
+    assert result["decedent"]["name"] == ""
+    assert result["decedent"]["death_date"] == ""
+    # 桜はheirに入る（decedent_foundの誤った副作用で吸収されない）
+    names = [h["name"] for h in result["heirs"]]
+    assert any("桜" in n for n in names)
+
+
 def test_old_format_rejected():
     for name in ("test1.pdf", "test2.pdf"):
         path = TEST_DIR / name

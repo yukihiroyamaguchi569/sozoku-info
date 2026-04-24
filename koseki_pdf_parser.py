@@ -12,6 +12,8 @@ import pdfplumber
 from text_normalize import normalize_name, normalize_date_ja, normalize_address
 
 _TEXT_LAYER_THRESHOLD = 50  # min meaningful (non-space) chars to skip OCR
+_OCR_PAGE_LIMIT = 20        # reject PDFs with more pages when OCR is needed
+_OCR_TIMEOUT_SEC = 30       # per-page tesseract timeout
 
 
 # ---------------------------------------------------------------------------
@@ -118,8 +120,21 @@ def _ocr_pdf(data: bytes, lang: str) -> str:
             "OCRに必要なライブラリ(pdf2image / pytesseract)が不足しています。"
             "README を参照してインストールしてください。"
         ) from exc
+
     images = convert_from_bytes(data, dpi=300)
-    return "\n".join(pytesseract.image_to_string(img, lang=lang) for img in images)
+    if len(images) > _OCR_PAGE_LIMIT:
+        raise TimeoutError(
+            f"OCR対象ページ数が上限({_OCR_PAGE_LIMIT})を超えています。"
+            "テキスト埋め込みPDFをご利用ください。"
+        )
+    try:
+        return "\n".join(
+            pytesseract.image_to_string(img, lang=lang, timeout=_OCR_TIMEOUT_SEC)
+            for img in images
+        )
+    except RuntimeError as exc:
+        # pytesseract raises RuntimeError when the per-page timeout is exceeded
+        raise TimeoutError(f"OCR処理がタイムアウトしました: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +307,10 @@ def _extract_koseki_common(text: str) -> dict:
         death_date = normalize_date_ja(_tag(block, "死亡日") or "")
         relationship = _relationship_from_block(block)
 
-        if death_date and not decedent_found:
+        # Require both 死亡日 and 名 before committing to a decedent; otherwise
+        # a name-extraction failure would silently produce an empty decedent
+        # and push everyone else into heirs.
+        if death_date and name and not decedent_found:
             decedent["name"] = name
             decedent["birth_date"] = birth_date
             decedent["death_date"] = death_date

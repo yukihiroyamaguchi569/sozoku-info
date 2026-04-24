@@ -46,8 +46,9 @@ def parse():
             "address": "",
         }
         return jsonify(data)
-    except Exception as exc:
-        return jsonify({"error": f"docxの読み取りに失敗しました: {exc}"}), 400
+    except Exception:
+        app.logger.exception("docx parse failed: %s", uploaded.filename)
+        return jsonify({"error": "docxの読み取りに失敗しました。"}), 400
 
 
 @app.post("/parse-pdf")
@@ -66,10 +67,19 @@ def parse_pdf():
             enable_ocr=enable_ocr,
             filename=uploaded.filename,
         )
-    except ImportError as exc:
-        return jsonify({"error": str(exc)}), 500
-    except Exception as exc:
-        return jsonify({"error": f"PDFの読み取りに失敗しました: {exc}"}), 400
+    except ImportError:
+        app.logger.warning("OCR dependency missing for %s", uploaded.filename)
+        return jsonify({
+            "error": "OCR用ライブラリ(pdf2image / pytesseract)が未インストールです。READMEを参照してください。"
+        }), 500
+    except TimeoutError:
+        app.logger.warning("OCR timeout or page-limit exceeded on %s", uploaded.filename)
+        return jsonify({
+            "error": "OCR処理がタイムアウトしました。ページ数を減らすか、テキスト埋め込みPDFをご利用ください。"
+        }), 504
+    except Exception:
+        app.logger.exception("PDF parse failed: %s", uploaded.filename)
+        return jsonify({"error": "PDFの読み取りに失敗しました。"}), 400
 
     if result.document_type == "old_format":
         return jsonify({
@@ -120,9 +130,11 @@ def generate():
             download_name=filename,
         )
     except ValueError as exc:
+        # ValueError messages from generate_pdf are curated for end users
         return jsonify({"error": str(exc)}), 400
-    except Exception as exc:
-        return jsonify({"error": f"PDF生成中にエラーが発生しました: {exc}"}), 500
+    except Exception:
+        app.logger.exception("PDF generation failed")
+        return jsonify({"error": "PDF生成中にエラーが発生しました。"}), 500
 
 
 def _today_japanese_era() -> str:
