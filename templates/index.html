@@ -9,14 +9,31 @@
 <body>
   <main class="page">
     <h1>法定相続情報一覧図 PDF生成</h1>
-    <p class="lead">情報整理シートを読み込み、相続人を線でつないだPDFを生成します。</p>
+    <p class="lead">情報整理シートまたは戸籍PDFを読み込み、相続人を線でつないだPDFを生成します。</p>
 
     <section class="panel">
-      <h2>1. 情報整理シート</h2>
+      <h2>1. 情報を読み込む</h2>
+
+      <h3 class="input-method-label">情報整理シート（.docx）</h3>
       <label class="drop" id="drop">
         <input type="file" id="file" accept=".docx">
         <span id="dropText">.docx を選択またはドロップ</span>
       </label>
+
+      <div class="divider"><span>または</span></div>
+
+      <h3 class="input-method-label">戸籍PDF（1枚ずつ読み込み・フォームにマージ）</h3>
+      <label class="drop pdf-drop" id="pdfDrop">
+        <input type="file" id="pdfFile" accept=".pdf">
+        <span id="pdfDropText">戸籍PDF を選択またはドロップ</span>
+      </label>
+      <div class="merge-bar">
+        <label class="checkbox-label">
+          <input type="checkbox" id="overwriteCheck">
+          既存値を上書きする
+        </label>
+      </div>
+      <div id="pdfHistory" class="pdf-history"></div>
       <p class="error" id="parseError"></p>
     </section>
 
@@ -54,65 +71,222 @@
 const spouseRels = new Set(["妻", "夫", "配偶者"]);
 let heirs = [];
 
+// ── docx dropzone ─────────────────────────────────────────────────
 const fileInput = document.getElementById("file");
 const drop = document.getElementById("drop");
 const dropText = document.getElementById("dropText");
 
-fileInput.addEventListener("change", () => {
-  if (fileInput.files[0]) parseFile(fileInput.files[0]);
-});
-drop.addEventListener("dragover", event => {
-  event.preventDefault();
-  drop.classList.add("active");
-});
+fileInput.addEventListener("change", () => { if (fileInput.files[0]) parseDocxFile(fileInput.files[0]); });
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("active"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("active"));
-drop.addEventListener("drop", event => {
-  event.preventDefault();
-  drop.classList.remove("active");
-  if (event.dataTransfer.files[0]) parseFile(event.dataTransfer.files[0]);
+drop.addEventListener("drop", e => {
+  e.preventDefault(); drop.classList.remove("active");
+  if (e.dataTransfer.files[0]) parseDocxFile(e.dataTransfer.files[0]);
 });
 
-async function parseFile(file) {
-  const error = document.getElementById("parseError");
-  error.textContent = "";
+async function parseDocxFile(file) {
+  const err = document.getElementById("parseError");
+  err.textContent = "";
   dropText.textContent = `読み込み中: ${file.name}`;
-
   const body = new FormData();
   body.append("file", file);
-  const response = await fetch("/parse", { method: "POST", body });
-  const data = await response.json();
-  if (!response.ok) {
-    error.textContent = data.error || "読み取りに失敗しました。";
+  const res = await fetch("/parse", { method: "POST", body });
+  const data = await res.json();
+  if (!res.ok) {
+    err.textContent = data.error || "読み取りに失敗しました。";
     dropText.textContent = ".docx を選択またはドロップ";
     return;
   }
-
   dropText.textContent = file.name;
   fillForm(data);
   document.getElementById("editor").hidden = false;
 }
 
+// ── PDF dropzone ──────────────────────────────────────────────────
+const pdfFileInput = document.getElementById("pdfFile");
+const pdfDrop = document.getElementById("pdfDrop");
+const pdfDropText = document.getElementById("pdfDropText");
+
+pdfFileInput.addEventListener("change", () => { if (pdfFileInput.files[0]) parsePdfFile(pdfFileInput.files[0]); });
+pdfDrop.addEventListener("dragover", e => { e.preventDefault(); pdfDrop.classList.add("active"); });
+pdfDrop.addEventListener("dragleave", () => pdfDrop.classList.remove("active"));
+pdfDrop.addEventListener("drop", e => {
+  e.preventDefault(); pdfDrop.classList.remove("active");
+  if (e.dataTransfer.files[0]) parsePdfFile(e.dataTransfer.files[0]);
+});
+
+const DOC_TYPE_LABEL = {
+  full_cert: "全部事項証明",
+  removed_cert: "除籍全部事項証明",
+  attached_ledger: "戸籍の附票",
+  old_format: "旧様式（未対応）",
+  unknown: "不明",
+};
+
+async function parsePdfFile(file) {
+  const err = document.getElementById("parseError");
+  err.textContent = "";
+  pdfDropText.textContent = `読み込み中: ${file.name}`;
+
+  const body = new FormData();
+  body.append("file", file);
+  body.append("enable_ocr", "1");
+
+  let data;
+  let res;
+  try {
+    res = await fetch("/parse-pdf", { method: "POST", body });
+    data = await res.json();
+  } catch (e) {
+    err.textContent = "通信エラーが発生しました。";
+    pdfDropText.textContent = "戸籍PDF を選択またはドロップ";
+    return;
+  }
+
+  pdfDropText.textContent = "戸籍PDF を選択またはドロップ";
+  // Reset file input so the same file can be re-dropped
+  pdfFileInput.value = "";
+
+  if (!res.ok) {
+    addPdfHistory(file.name, data.document_type || "unknown", data.warnings || [], true);
+    err.textContent = data.error || "読み取りに失敗しました。";
+    return;
+  }
+
+  const overwrite = document.getElementById("overwriteCheck").checked;
+  const merged = mergePartial(data.partial, overwrite);
+  addPdfHistory(file.name, data.document_type, data.warnings || [], false, merged);
+
+  document.getElementById("editor").hidden = false;
+}
+
+// ── merge logic ───────────────────────────────────────────────────
+
+function normName(s) {
+  return (s || "").replace(/[\s　]+/g, "").trim();
+}
+
+function mergePartial(partial, overwrite) {
+  const d = partial.decedent || {};
+  const stats = { decedent: 0, heirsMerged: 0, heirsAdded: 0 };
+
+  // Decedent name conflict check
+  const existingName = normName(document.getElementById("d_name").value);
+  const incomingName = normName(d.name || "");
+  if (incomingName && existingName && incomingName !== existingName && !overwrite) {
+    showToast(`警告: PDFの被相続人「${d.name}」が既存「${document.getElementById("d_name").value}」と異なります。上書きするにはチェックを入れてください。`);
+    // Skip decedent fields but still process heirs
+  } else {
+    const decedentMap = [
+      ["d_name", "name"],
+      ["d_birth", "birth_date"],
+      ["d_death", "death_date"],
+      ["d_address", "last_address"],
+      ["d_domicile", "last_domicile"],
+    ];
+    for (const [id, key] of decedentMap) {
+      if (d[key]) {
+        const el = document.getElementById(id);
+        if (overwrite || !el.value.trim()) {
+          el.value = d[key];
+          stats.decedent++;
+        }
+      }
+    }
+  }
+
+  // Heirs
+  const decedentNorm = normName(document.getElementById("d_name").value);
+  for (const incoming of (partial.heirs || [])) {
+    if (!incoming.name) continue;
+    const inNorm = normName(incoming.name);
+    // Skip if this "heir" is actually the decedent
+    if (decedentNorm && inNorm === decedentNorm) continue;
+
+    const idx = heirs.findIndex(h => normName(h.name) === inNorm);
+    if (idx >= 0) {
+      const heir = heirs[idx];
+      if (overwrite || !heir.address)      heir.address      = incoming.address      || heir.address;
+      if (overwrite || !heir.relationship) heir.relationship = incoming.relationship || heir.relationship;
+      if (overwrite || !heir.birth_date)   heir.birth_date   = incoming.birth_date   || heir.birth_date;
+      stats.heirsMerged++;
+    } else {
+      heirs.push({
+        name: incoming.name,
+        address: incoming.address || "",
+        relationship: incoming.relationship || "",
+        birth_date: incoming.birth_date || "",
+        note: "",
+        is_applicant: heirs.length === 0,
+      });
+      stats.heirsAdded++;
+    }
+  }
+  renderHeirs();
+  return stats;
+}
+
+// ── PDF history ───────────────────────────────────────────────────
+
+function addPdfHistory(filename, docType, warnings, isError, stats) {
+  const list = document.getElementById("pdfHistory");
+  const item = document.createElement("div");
+  item.className = "pdf-history-item" + (isError ? " error-item" : "");
+
+  const typeLabel = DOC_TYPE_LABEL[docType] || docType || "不明";
+  let detail = "";
+  if (stats) {
+    const parts = [];
+    if (stats.decedent) parts.push(`被相続人 ${stats.decedent}項目`);
+    if (stats.heirsAdded) parts.push(`相続人追加 ${stats.heirsAdded}名`);
+    if (stats.heirsMerged) parts.push(`相続人更新 ${stats.heirsMerged}名`);
+    if (parts.length) detail = parts.join("・");
+  }
+
+  item.innerHTML = `
+    <span class="hist-file">${escapeHtml(filename)}</span>
+    <span class="hist-type ${isError ? "badge-error" : "badge-ok"}">${escapeHtml(typeLabel)}</span>
+    ${detail ? `<span class="hist-detail">${escapeHtml(detail)}</span>` : ""}
+    ${warnings.length ? `<span class="hist-warn">⚠ ${escapeHtml(warnings.join(" / "))}</span>` : ""}
+  `;
+  list.appendChild(item);
+}
+
+// ── toast ─────────────────────────────────────────────────────────
+
+function showToast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add("toast-show"), 10);
+  setTimeout(() => { t.classList.remove("toast-show"); setTimeout(() => t.remove(), 400); }, 4000);
+}
+
+// ── form helpers ──────────────────────────────────────────────────
+
 function fillForm(data) {
   const d = data.decedent || {};
-  document.getElementById("d_name").value = d.name || "";
-  document.getElementById("d_birth").value = d.birth_date || "";
-  document.getElementById("d_death").value = d.death_date || "";
+  document.getElementById("d_name").value    = d.name         || "";
+  document.getElementById("d_birth").value   = d.birth_date   || "";
+  document.getElementById("d_death").value   = d.death_date   || "";
   document.getElementById("d_address").value = d.last_address || "";
-  document.getElementById("d_domicile").value = d.last_domicile || "";
+  document.getElementById("d_domicile").value= d.last_domicile|| "";
 
   const c = data.creator || {};
-  document.getElementById("c_date").value = c.date || "";
-  document.getElementById("c_name").value = c.name || "";
+  document.getElementById("c_date").value    = c.date    || "";
+  document.getElementById("c_name").value    = c.name    || "";
   document.getElementById("c_address").value = c.address || "";
 
-  heirs = (data.heirs || []).map((heir, index) => ({
+  heirs = (data.heirs || []).map((heir, i) => ({
     name: heir.name || "",
     address: heir.address || "",
     relationship: heir.relationship || "",
     birth_date: heir.birth_date || "",
-    is_applicant: Boolean(heir.is_applicant) || index === 0
+    note: heir.note || "",
+    is_applicant: Boolean(heir.is_applicant) || i === 0,
   }));
-  if (!heirs.some(heir => heir.is_applicant) && heirs[0]) heirs[0].is_applicant = true;
+  if (!heirs.some(h => h.is_applicant) && heirs[0]) heirs[0].is_applicant = true;
   renderHeirs();
 }
 
@@ -140,40 +314,42 @@ function renderHeirs() {
 }
 
 function setApplicant(index) {
-  heirs.forEach((heir, heirIndex) => heir.is_applicant = heirIndex === index);
+  heirs.forEach((h, i) => h.is_applicant = i === index);
   renderHeirs();
 }
 
 function addHeir() {
-  heirs.push({ name: "", address: "", relationship: "子", birth_date: "", is_applicant: heirs.length === 0 });
+  heirs.push({ name: "", address: "", relationship: "子", birth_date: "", note: "", is_applicant: heirs.length === 0 });
   renderHeirs();
 }
 
 function removeHeir(index) {
   heirs.splice(index, 1);
-  if (heirs.length && !heirs.some(heir => heir.is_applicant)) heirs[0].is_applicant = true;
+  if (heirs.length && !heirs.some(h => h.is_applicant)) heirs[0].is_applicant = true;
   renderHeirs();
 }
 
+// ── PDF generation ────────────────────────────────────────────────
+
 async function generatePdf() {
-  const error = document.getElementById("generateError");
+  const err = document.getElementById("generateError");
   const button = document.getElementById("generateButton");
-  error.textContent = "";
+  err.textContent = "";
 
   const payload = {
     decedent: {
-      name: document.getElementById("d_name").value.trim(),
-      birth_date: document.getElementById("d_birth").value.trim(),
-      death_date: document.getElementById("d_death").value.trim(),
-      last_address: document.getElementById("d_address").value.trim(),
-      last_domicile: document.getElementById("d_domicile").value.trim()
+      name:          document.getElementById("d_name").value.trim(),
+      birth_date:    document.getElementById("d_birth").value.trim(),
+      death_date:    document.getElementById("d_death").value.trim(),
+      last_address:  document.getElementById("d_address").value.trim(),
+      last_domicile: document.getElementById("d_domicile").value.trim(),
     },
     heirs,
     creator: {
-      date: document.getElementById("c_date").value.trim(),
-      name: document.getElementById("c_name").value.trim(),
-      address: document.getElementById("c_address").value.trim()
-    }
+      date:    document.getElementById("c_date").value.trim(),
+      name:    document.getElementById("c_name").value.trim(),
+      address: document.getElementById("c_address").value.trim(),
+    },
   };
 
   button.disabled = true;
@@ -181,13 +357,13 @@ async function generatePdf() {
   try {
     const body = new FormData();
     body.append("payload", JSON.stringify(payload));
-    const response = await fetch("/generate", { method: "POST", body });
-    if (!response.ok) {
-      const data = await response.json();
-      error.textContent = data.error || "PDF生成に失敗しました。";
+    const res = await fetch("/generate", { method: "POST", body });
+    if (!res.ok) {
+      const data = await res.json();
+      err.textContent = data.error || "PDF生成に失敗しました。";
       return;
     }
-    const blob = await response.blob();
+    const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;

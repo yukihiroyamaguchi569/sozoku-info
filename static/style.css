@@ -166,6 +166,129 @@ button {
   color: #cf222e;
 }
 
+.input-method-label {
+  margin: 18px 0 8px;
+  font-size: 14px;
+  color: #57606a;
+}
+
+.pdf-drop {
+  background: #f6f8fa;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: #8c959f;
+  font-size: 13px;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #d8dee4;
+}
+
+.merge-bar {
+  margin: 10px 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #57606a;
+  cursor: pointer;
+}
+
+.checkbox-label input {
+  width: auto;
+  min-height: auto;
+}
+
+.pdf-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.pdf-history-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f6f8fa;
+  font-size: 13px;
+}
+
+.pdf-history-item.error-item {
+  background: #fff5f5;
+}
+
+.hist-file {
+  font-weight: 600;
+  color: #1f2328;
+}
+
+.hist-type {
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.badge-ok {
+  background: #dafbe1;
+  color: #116329;
+}
+
+.badge-error {
+  background: #ffebe9;
+  color: #cf222e;
+}
+
+.hist-detail {
+  color: #57606a;
+}
+
+.hist-warn {
+  color: #9a6700;
+}
+
+/* Toast notification */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  padding: 12px 20px;
+  background: #1f2328;
+  color: #fff;
+  border-radius: 8px;
+  font-size: 14px;
+  max-width: 480px;
+  opacity: 0;
+  transition: opacity 0.3s, transform 0.3s;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.toast.toast-show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
 @media (max-width: 720px) {
   .grid {
     grid-template-columns: 1fr;

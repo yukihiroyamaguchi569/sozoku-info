@@ -13,6 +13,7 @@ from flask import Flask, jsonify, render_template, request, send_file
 
 from pdf_generator import generate_pdf
 from sozoku_parser import parse_info_docx
+from koseki_pdf_parser import parse_koseki_pdf
 
 
 app = Flask(__name__)
@@ -47,6 +48,62 @@ def parse():
         return jsonify(data)
     except Exception as exc:
         return jsonify({"error": f"docxの読み取りに失敗しました: {exc}"}), 400
+
+
+@app.post("/parse-pdf")
+def parse_pdf():
+    uploaded = request.files.get("file")
+    if not uploaded:
+        return jsonify({"error": "PDFファイルを選択してください。"}), 400
+    if not uploaded.filename.lower().endswith(".pdf"):
+        return jsonify({"error": ".pdfファイルのみ対応しています。"}), 400
+
+    enable_ocr = request.form.get("enable_ocr", "1") != "0"
+    try:
+        raw = uploaded.read()
+        result = parse_koseki_pdf(
+            io.BytesIO(raw),
+            enable_ocr=enable_ocr,
+            filename=uploaded.filename,
+        )
+    except ImportError as exc:
+        return jsonify({"error": str(exc)}), 500
+    except Exception as exc:
+        return jsonify({"error": f"PDFの読み取りに失敗しました: {exc}"}), 400
+
+    if result.document_type == "old_format":
+        return jsonify({
+            "error": result.warnings[0] if result.warnings else "旧様式は未対応です。",
+            "document_type": result.document_type,
+            "warnings": result.warnings,
+            "source": result.source,
+        }), 415
+
+    if result.document_type == "unknown":
+        return jsonify({
+            "error": result.warnings[0] if result.warnings else "書類種別を判定できませんでした。",
+            "document_type": result.document_type,
+            "warnings": result.warnings,
+            "source": result.source,
+        }), 422
+
+    no_data = not any(
+        v for v in result.partial.get("decedent", {}).values() if isinstance(v, str) and v
+    ) and not result.partial.get("heirs")
+    if no_data:
+        return jsonify({
+            "error": "情報を抽出できませんでした。",
+            "document_type": result.document_type,
+            "warnings": result.warnings,
+            "source": result.source,
+        }), 422
+
+    return jsonify({
+        "document_type": result.document_type,
+        "partial": result.partial,
+        "warnings": result.warnings,
+        "source": result.source,
+    })
 
 
 @app.post("/generate")
