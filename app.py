@@ -14,6 +14,14 @@ from flask import Flask, jsonify, render_template, request, send_file
 from pdf_generator import generate_pdf
 from sozoku_parser import parse_info_docx
 from koseki_pdf_parser import parse_koseki_pdf
+from koseki_llm_parser import (
+    LLMEmptyResponseError,
+    LLMParseError,
+    LLMQuotaError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+    parse_old_format_with_llm,
+)
 
 
 app = Flask(__name__)
@@ -60,6 +68,7 @@ def parse_pdf():
         return jsonify({"error": ".pdfファイルのみ対応しています。"}), 400
 
     enable_ocr = request.form.get("enable_ocr", "1") != "0"
+    enable_llm_fallback = request.form.get("enable_llm_fallback", "0") == "1"
     try:
         raw = uploaded.read()
         result = parse_koseki_pdf(
@@ -82,12 +91,66 @@ def parse_pdf():
         return jsonify({"error": "PDFの読み取りに失敗しました。"}), 400
 
     if result.document_type == "old_format":
-        return jsonify({
-            "error": result.warnings[0] if result.warnings else "旧様式は未対応です。",
-            "document_type": result.document_type,
-            "warnings": result.warnings,
-            "source": result.source,
-        }), 415
+        if not enable_llm_fallback:
+            return jsonify({
+                "error": result.warnings[0] if result.warnings else "旧様式は未対応です。",
+                "document_type": result.document_type,
+                "warnings": result.warnings,
+                "source": result.source,
+            }), 415
+
+        form_key = (request.form.get("gemini_api_key") or "").strip()
+        api_key = form_key or os.environ.get("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            warnings = list(result.warnings) + ["Gemini APIキーが未設定のため旧様式は解析できません。"]
+            return jsonify({
+                "error": "Gemini APIキーが未設定です。「APIキー設定」から登録してください。",
+                "error_code": "missing_api_key",
+                "document_type": result.document_type,
+                "warnings": warnings,
+                "source": result.source,
+            }), 415
+
+        model_name = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
+        try:
+            llm_partial = parse_old_format_with_llm(
+                raw,
+                api_key=api_key,
+                model=model_name,
+                filename=uploaded.filename,
+            )
+        except LLMTimeoutError:
+            app.logger.exception("LLM timeout on %s", uploaded.filename)
+            return jsonify({"error": "LLM解析がタイムアウトしました。時間をおいて再度お試しください。"}), 504
+        except LLMQuotaError:
+            app.logger.exception("LLM quota exceeded on %s", uploaded.filename)
+            hint = (
+                "無料枠では gemini-2.5-pro が使えない場合があります。"
+                "環境変数 GEMINI_MODEL=gemini-2.5-flash で再起動するか、課金プランを有効化してください。"
+                if model_name == "gemini-2.5-pro"
+                else "しばらく待ってから再度お試しください。"
+            )
+            return jsonify({"error": f"LLMの利用上限に達しました。{hint}"}), 429
+        except (LLMParseError, LLMEmptyResponseError):
+            app.logger.exception("LLM parse failure on %s", uploaded.filename)
+            return jsonify({"error": "LLM解析結果を解釈できませんでした。"}), 422
+        except LLMUnavailableError as exc:
+            app.logger.warning("LLM unavailable on %s: %s", uploaded.filename, exc)
+            return jsonify({"error": "LLM解析を実行できません。設定とPDFをご確認ください。"}), 500
+        except Exception:
+            app.logger.exception("LLM call failed on %s", uploaded.filename)
+            return jsonify({"error": "LLM解析中にエラーが発生しました。"}), 500
+
+        result.partial = llm_partial
+        result.document_type = "old_format_llm"
+        result.warnings = list(result.warnings) + [
+            "Google Gemini API で解析しました（PDFが外部送信されました）。"
+        ]
+        result.source = {
+            **result.source,
+            "llm_used": True,
+            "llm_model": model_name,
+        }
 
     if result.document_type == "unknown":
         return jsonify({

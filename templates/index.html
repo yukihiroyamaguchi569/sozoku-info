@@ -32,7 +32,36 @@
           <input type="checkbox" id="overwriteCheck">
           既存値を上書きする
         </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="llmFallbackCheck">
+          旧様式PDFを Google Gemini API に送信して解析する（外部送信に同意）
+        </label>
+        <button type="button" class="text-button" id="apiKeyButton" onclick="openApiKeyDialog()">
+          APIキー設定 <span id="apiKeyStatus" class="key-status">（未設定）</span>
+        </button>
       </div>
+      <p class="hint">※ 同意した場合、旧様式（改製原戸籍など）と判定されたPDFのみGoogleに送信されます。新様式PDFは送信されません。APIキーはお使いのブラウザにのみ保存され、サーバーには保管しません。</p>
+
+    <dialog id="apiKeyDialog" class="api-key-dialog">
+      <form method="dialog">
+        <h3>Gemini APIキー</h3>
+        <p class="hint">
+          <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a> で発行したキーを入力してください。
+          値はこのブラウザの localStorage に保存され、PDF送信時にのみサーバーへ転送されます。
+        </p>
+        <label class="api-key-label">
+          APIキー
+          <input type="password" id="apiKeyInput" autocomplete="off" placeholder="AIza...">
+        </label>
+        <p class="api-key-current" id="apiKeyCurrent"></p>
+        <p class="error" id="apiKeyError"></p>
+        <div class="dialog-actions">
+          <button type="button" class="text-button" onclick="closeApiKeyDialog()">キャンセル</button>
+          <button type="button" class="secondary" onclick="clearApiKey()">削除</button>
+          <button type="button" class="primary" onclick="saveApiKey()">保存</button>
+        </div>
+      </form>
+    </dialog>
       <div id="pdfHistory" class="pdf-history"></div>
       <p class="error" id="parseError"></p>
     </section>
@@ -120,6 +149,7 @@ const DOC_TYPE_LABEL = {
   removed_cert: "除籍全部事項証明",
   attached_ledger: "戸籍の附票",
   old_format: "旧様式（未対応）",
+  old_format_llm: "旧様式（LLM解析）",
   unknown: "不明",
 };
 
@@ -128,9 +158,19 @@ async function parsePdfFile(file) {
   err.textContent = "";
   pdfDropText.textContent = `読み込み中: ${file.name}`;
 
+  const llmConsent = document.getElementById("llmFallbackCheck").checked;
+  const apiKey = getStoredApiKey();
   const body = new FormData();
   body.append("file", file);
   body.append("enable_ocr", "1");
+  body.append("enable_llm_fallback", llmConsent ? "1" : "0");
+  if (llmConsent && apiKey) body.append("gemini_api_key", apiKey);
+
+  // If consent is on, the old-format path may take 10–20 seconds via Gemini.
+  // Switch the placeholder text after 2.5s so the user knows we're still working.
+  const slowTimer = llmConsent ? setTimeout(() => {
+    pdfDropText.textContent = `LLM解析中: ${file.name}（最大30秒）`;
+  }, 2500) : null;
 
   let data;
   let res;
@@ -138,11 +178,13 @@ async function parsePdfFile(file) {
     res = await fetch("/parse-pdf", { method: "POST", body });
     data = await res.json();
   } catch (e) {
+    if (slowTimer) clearTimeout(slowTimer);
     err.textContent = "通信エラーが発生しました。";
     pdfDropText.textContent = "戸籍PDF を選択またはドロップ";
     return;
   }
 
+  if (slowTimer) clearTimeout(slowTimer);
   pdfDropText.textContent = "戸籍PDF を選択またはドロップ";
   // Reset file input so the same file can be re-dropped
   pdfFileInput.value = "";
@@ -150,6 +192,7 @@ async function parsePdfFile(file) {
   if (!res.ok) {
     addPdfHistory(file.name, data.document_type || "unknown", data.warnings || [], true);
     err.textContent = data.error || "読み取りに失敗しました。";
+    if (data.error_code === "missing_api_key") openApiKeyDialog();
     return;
   }
 
@@ -225,6 +268,73 @@ function mergePartial(partial, overwrite) {
   renderHeirs();
   return stats;
 }
+
+// ── Gemini API key (browser-local) ────────────────────────────────
+const API_KEY_STORAGE = "geminiApiKey";
+
+function getStoredApiKey() {
+  try { return localStorage.getItem(API_KEY_STORAGE) || ""; }
+  catch (_) { return ""; }
+}
+
+function maskKey(key) {
+  if (!key) return "";
+  if (key.length <= 8) return key[0] + "…" + key.slice(-1);
+  return key.slice(0, 4) + "…" + key.slice(-4);
+}
+
+function refreshApiKeyStatus() {
+  const key = getStoredApiKey();
+  const status = document.getElementById("apiKeyStatus");
+  if (status) status.textContent = key ? `（${maskKey(key)}）` : "（未設定）";
+  if (status) status.classList.toggle("key-set", !!key);
+}
+
+function openApiKeyDialog() {
+  const dlg = document.getElementById("apiKeyDialog");
+  const input = document.getElementById("apiKeyInput");
+  const current = document.getElementById("apiKeyCurrent");
+  const errEl = document.getElementById("apiKeyError");
+  if (errEl) errEl.textContent = "";
+  input.value = "";
+  const stored = getStoredApiKey();
+  current.textContent = stored ? `現在の設定: ${maskKey(stored)}` : "現在の設定: 未設定";
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "");
+  setTimeout(() => input.focus(), 0);
+}
+
+function closeApiKeyDialog() {
+  const dlg = document.getElementById("apiKeyDialog");
+  if (typeof dlg.close === "function") dlg.close();
+  else dlg.removeAttribute("open");
+}
+
+function saveApiKey() {
+  const input = document.getElementById("apiKeyInput");
+  const errEl = document.getElementById("apiKeyError");
+  const value = input.value.trim();
+  if (!value) {
+    errEl.textContent = "APIキーを入力してください。";
+    return;
+  }
+  try {
+    localStorage.setItem(API_KEY_STORAGE, value);
+  } catch (e) {
+    errEl.textContent = "ブラウザのストレージに保存できませんでした。";
+    return;
+  }
+  refreshApiKeyStatus();
+  closeApiKeyDialog();
+}
+
+function clearApiKey() {
+  try { localStorage.removeItem(API_KEY_STORAGE); } catch (_) {}
+  refreshApiKeyStatus();
+  closeApiKeyDialog();
+}
+
+refreshApiKeyStatus();
 
 // ── PDF history ───────────────────────────────────────────────────
 

@@ -32,6 +32,28 @@ brew install tesseract tesseract-lang poppler
 
 OCR なしでテキスト層ありのPDFのみを使う場合、外部バイナリは不要です。
 
+### 3. 旧様式戸籍（改製原戸籍など）の LLM 解析（任意）
+
+新様式（全部事項証明・除籍全部事項証明・戸籍の附票）は正規表現ベースのパーサで解析しますが、コンピュータ化前のタイプ印字・縦書きで作成された旧様式は Google Gemini Vision API へのフォールバックで対応できます。**戸籍は強い個人情報のため、UI 上の同意チェックボックスを ON にした PDF のみが Google に送信されます**。新様式は LLM を経由しません。
+
+API キーは [Google AI Studio](https://aistudio.google.com/app/apikey) で発行し、画面の「APIキー設定」ボタンから登録してください。値はお使いのブラウザの localStorage にのみ保存され、サーバーには保管されません（PDF 送信時に同梱されてサーバーに渡されます）。
+
+既定モデルは `gemini-2.5-flash`（無料枠で利用可）。精度を優先したい場合は `gemini-2.5-pro` に切り替え可能ですが、`pro` は **課金プランが有効な API キー**でのみ動作します（無料枠では 429 エラー）。
+
+サーバー側のグローバル設定として環境変数で渡したい場合は次の通り（任意。ブラウザ側の値が優先されます）。
+
+```bash
+export GEMINI_API_KEY="<your key>"
+# 任意：モデル切替（既定は gemini-2.5-flash）
+export GEMINI_MODEL="gemini-2.5-pro"
+```
+
+Gunicorn を使う場合、Gemini 応答が 10〜30 秒程度かかるためワーカータイムアウトを延ばしてください。
+
+```bash
+gunicorn --timeout 90 app:app
+```
+
 ## Run
 
 ```bash
