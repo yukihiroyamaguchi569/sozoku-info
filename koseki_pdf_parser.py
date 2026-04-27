@@ -330,7 +330,32 @@ def _extract_full_cert(text: str) -> dict:
 
 
 def _extract_removed_cert(text: str) -> dict:
-    return _extract_koseki_common(text)
+    """除籍謄本: 死亡記載が無い (転籍・改製等による除籍) ケースでも、
+    ヘッダの 氏名 を被相続人と推定して heir ブロックから昇格させる。
+    """
+    partial = _extract_koseki_common(text)
+    if partial["decedent"].get("name"):
+        return partial
+
+    header, _ = _split_person_blocks(text)
+    head_name = _extract_head_full_name(header)
+    if not head_name:
+        return partial
+
+    promoted_idx = None
+    for i, h in enumerate(partial["heirs"]):
+        if normalize_name(h.get("name", "")) == head_name:
+            promoted_idx = i
+            break
+
+    if promoted_idx is not None:
+        promoted = partial["heirs"].pop(promoted_idx)
+        partial["decedent"]["name"] = promoted["name"]
+        partial["decedent"]["birth_date"] = promoted.get("birth_date", "")
+    else:
+        partial["decedent"]["name"] = head_name
+
+    return partial
 
 
 def _extract_attached_ledger(text: str) -> dict:

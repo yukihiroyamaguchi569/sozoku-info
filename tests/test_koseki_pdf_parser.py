@@ -180,6 +180,58 @@ def test_attached_ledger_fills_address():
         assert heir["address"], f"{heir['name']} の住所が空"
 
 
+def test_extract_removed_cert_uses_header_when_no_death_date():
+    """転籍除籍 (太郎ブロックに死亡日なし) でもヘッダ氏名を被相続人に昇格させる。"""
+    from koseki_pdf_parser import _extract_removed_cert
+
+    text = (
+        "除籍全部事項証明\n"
+        "本籍 千葉県千葉市中央区中央一丁目2番地\n"
+        "氏名 山田 太郎\n"
+        "転籍 【転籍日】平成20年4月1日\n"
+        "戸籍に記録されている者\n"
+        "除籍 名 太郎\n"
+        "【生年月日】昭和45年4月1日\n"
+        "【続柄】長男 【配偶者区分】夫\n"
+        "戸籍に記録されている者\n"
+        "除籍 名 桜\n"
+        "【生年月日】昭和48年7月7日\n"
+        "【続柄】長女 【配偶者区分】妻\n"
+    )
+    result = _extract_removed_cert(text)
+    assert "山田" in result["decedent"]["name"]
+    assert "太郎" in result["decedent"]["name"]
+    assert result["decedent"]["birth_date"] == "昭和45年4月1日"
+    assert result["decedent"]["death_date"] == ""
+    heir_names = [h["name"] for h in result["heirs"]]
+    assert not any("太郎" in n for n in heir_names)
+    assert any("桜" in n for n in heir_names)
+
+
+def test_extract_removed_cert_keeps_existing_decedent_when_death_date_present():
+    """死亡による除籍 (太郎ブロックに死亡日あり) では従来の death_date ロジックを維持する。"""
+    from koseki_pdf_parser import _extract_removed_cert
+
+    text = (
+        "除籍全部事項証明\n"
+        "本籍 神奈川県横浜市西区みなとみらい一丁目1番地\n"
+        "氏名 山田 太郎\n"
+        "戸籍に記録されている者\n"
+        "除籍 名 太郎\n"
+        "【生年月日】昭和45年4月1日\n"
+        "【続柄】長男\n"
+        "死亡 【死亡日】令和5年10月15日\n"
+        "戸籍に記録されている者\n"
+        "名 桜\n"
+        "【生年月日】昭和48年7月7日\n"
+        "【続柄】妻\n"
+    )
+    result = _extract_removed_cert(text)
+    assert "太郎" in result["decedent"]["name"]
+    assert result["decedent"]["death_date"] == "令和5年10月15日"
+    assert any("桜" in h["name"] for h in result["heirs"])
+
+
 def test_decedent_requires_both_name_and_death_date():
     """Regression: 死亡日だけ取れて氏名抽出が失敗した場合、decedentを空のまま確定させない。"""
     from koseki_pdf_parser import _extract_koseki_common
