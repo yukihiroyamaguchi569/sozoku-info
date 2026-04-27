@@ -38,13 +38,13 @@ OCR なしでテキスト層ありのPDFのみを使う場合、外部バイナ�
 
 API キーは [Google AI Studio](https://aistudio.google.com/app/apikey) で発行し、画面の「APIキー設定」ボタンから登録してください。値はお使いのブラウザの localStorage にのみ保存され、サーバーには保管されません（PDF 送信時に同梱されてサーバーに渡されます）。
 
-既定モデルは `gemini-2.5-flash`（無料枠で利用可）。精度を優先したい場合は `gemini-2.5-pro` に切り替え可能ですが、`pro` は **課金プランが有効な API キー**でのみ動作します（無料枠では 429 エラー）。
+既定モデルは `gemini-3-flash-preview`。精度を優先したい場合は `gemini-2.5-pro` に切り替え可能ですが、`pro` は **課金プランが有効な API キー**でのみ動作します（無料枠では 429 エラー）。
 
 サーバー側のグローバル設定として環境変数で渡したい場合は次の通り（任意。ブラウザ側の値が優先されます）。
 
 ```bash
 export GEMINI_API_KEY="<your key>"
-# 任意：モデル切替（既定は gemini-2.5-flash）
+# 任意：モデル切替（既定は gemini-3-flash-preview）
 export GEMINI_MODEL="gemini-2.5-pro"
 ```
 

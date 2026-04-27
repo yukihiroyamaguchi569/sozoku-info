@@ -163,7 +163,7 @@ def test_old_format_with_llm_success(client, monkeypatch):
     body = res.get_json()
     assert body["document_type"] == "old_format_llm"
     assert body["source"]["llm_used"] is True
-    assert body["source"]["llm_model"] == "gemini-2.5-flash"
+    assert body["source"]["llm_model"] == "gemini-3-flash-preview"
     assert "太郎" in body["partial"]["decedent"]["name"]
     assert body["partial"]["decedent"]["death_date"] == "令和5年1月1日"
     names = [h["name"] for h in body["partial"]["heirs"]]

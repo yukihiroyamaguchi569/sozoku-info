@@ -18,7 +18,7 @@ from koseki_pdf_parser import _empty_decedent, _empty_heir
 from text_normalize import normalize_address, normalize_date_ja, normalize_name
 
 
-_DEFAULT_MODEL = "gemini-2.5-flash"
+_DEFAULT_MODEL = "gemini-3-flash-preview"
 _REQUEST_TIMEOUT_SEC = 60
 _MAX_PDF_BYTES = 20 * 1024 * 1024  # 20 MB
 _MAX_PAGES = 20  # aligned with koseki_pdf_parser._OCR_PAGE_LIMIT

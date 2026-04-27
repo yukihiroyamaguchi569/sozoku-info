@@ -111,7 +111,7 @@ def parse_pdf():
                 "source": result.source,
             }), 415
 
-        model_name = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-2.5-flash"
+        model_name = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3-flash-preview"
         try:
             llm_partial = parse_old_format_with_llm(
                 raw,

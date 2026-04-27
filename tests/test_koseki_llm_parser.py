@@ -158,7 +158,7 @@ def test_parse_uses_injected_client(monkeypatch):
         "heirs": [{"name": "山田 花子", "address": "", "relationship": "妻", "birth_date": ""}],
     }))
     out = parse_old_format_with_llm(b"%PDF-1.4 fake", client=client)
-    assert client.calls[0]["model"] == "gemini-2.5-flash"
+    assert client.calls[0]["model"] == "gemini-3-flash-preview"
     assert "太郎" in out["decedent"]["name"]
     assert out["heirs"][0]["relationship"] == "妻"
 
