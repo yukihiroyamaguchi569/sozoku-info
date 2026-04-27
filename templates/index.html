@@ -14,55 +14,61 @@
     <section class="panel">
       <h2>1. 情報を読み込む</h2>
 
-      <h3 class="input-method-label">情報整理シート（.docx）</h3>
-      <label class="drop" id="drop">
-        <input type="file" id="file" accept=".docx">
-        <span id="dropText">.docx を選択またはドロップ</span>
-      </label>
-
-      <div class="divider"><span>または</span></div>
-
-      <h3 class="input-method-label">戸籍PDF（1枚ずつ読み込み・フォームにマージ）</h3>
-      <label class="drop pdf-drop" id="pdfDrop">
-        <input type="file" id="pdfFile" accept=".pdf">
-        <span id="pdfDropText">戸籍PDF を選択またはドロップ</span>
-      </label>
-      <div class="merge-bar">
-        <label class="checkbox-label">
-          <input type="checkbox" id="overwriteCheck">
-          既存値を上書きする
-        </label>
-        <label class="checkbox-label">
-          <input type="checkbox" id="llmFallbackCheck">
-          旧様式PDFを Google Gemini API に送信して解析する（外部送信に同意）
-        </label>
-        <button type="button" class="text-button" id="apiKeyButton" onclick="openApiKeyDialog()">
-          APIキー設定 <span id="apiKeyStatus" class="key-status">（未設定）</span>
-        </button>
+      <div class="tabs" role="tablist">
+        <button class="tab tab-active" id="tabDocxBtn" role="tab" aria-controls="tabPanelDocx" aria-selected="true" tabindex="0">情報整理シート (.docx)</button>
+        <button class="tab" id="tabPdfBtn" role="tab" aria-controls="tabPanelPdf" aria-selected="false" tabindex="-1">戸籍PDF</button>
       </div>
-      <p class="hint">※ 同意した場合、旧様式（改製原戸籍など）と判定されたPDFのみGoogleに送信されます。新様式PDFは送信されません。APIキーはお使いのブラウザにのみ保存され、サーバーには保管しません。</p>
 
-    <dialog id="apiKeyDialog" class="api-key-dialog">
-      <form method="dialog">
-        <h3>Gemini APIキー</h3>
-        <p class="hint">
-          <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a> で発行したキーを入力してください。
-          値はこのブラウザの localStorage に保存され、PDF送信時にのみサーバーへ転送されます。
-        </p>
-        <label class="api-key-label">
-          APIキー
-          <input type="password" id="apiKeyInput" autocomplete="off" placeholder="AIza...">
+      <div class="tab-panel" id="tabPanelDocx" role="tabpanel">
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".docx">
+          <span id="dropText">.docx を選択またはドロップ</span>
         </label>
-        <p class="api-key-current" id="apiKeyCurrent"></p>
-        <p class="error" id="apiKeyError"></p>
-        <div class="dialog-actions">
-          <button type="button" class="text-button" onclick="closeApiKeyDialog()">キャンセル</button>
-          <button type="button" class="secondary" onclick="clearApiKey()">削除</button>
-          <button type="button" class="primary" onclick="saveApiKey()">保存</button>
+      </div>
+
+      <div class="tab-panel" id="tabPanelPdf" role="tabpanel" hidden>
+        <label class="drop pdf-drop" id="pdfDrop">
+          <input type="file" id="pdfFile" accept=".pdf">
+          <span id="pdfDropText">戸籍PDF を選択またはドロップ</span>
+        </label>
+        <div class="merge-bar">
+          <label class="checkbox-label">
+            <input type="checkbox" id="overwriteCheck">
+            既存値を上書きする
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="llmFallbackCheck">
+            旧様式PDFを Google Gemini API に送信して解析する（外部送信に同意）
+          </label>
+          <button type="button" class="text-button" id="apiKeyButton" onclick="openApiKeyDialog()">
+            APIキー設定 <span id="apiKeyStatus" class="key-status">（未設定）</span>
+          </button>
         </div>
-      </form>
-    </dialog>
-      <div id="pdfHistory" class="pdf-history"></div>
+        <p class="hint">※ 同意した場合、旧様式（改製原戸籍など）と判定されたPDFのみGoogleに送信されます。新様式PDFは送信されません。APIキーはお使いのブラウザにのみ保存され、サーバーには保管しません。</p>
+
+        <dialog id="apiKeyDialog" class="api-key-dialog">
+          <form method="dialog">
+            <h3>Gemini APIキー</h3>
+            <p class="hint">
+              <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a> で発行したキーを入力してください。
+              値はこのブラウザの localStorage に保存され、PDF送信時にのみサーバーへ転送されます。
+            </p>
+            <label class="api-key-label">
+              APIキー
+              <input type="password" id="apiKeyInput" autocomplete="off" placeholder="AIza...">
+            </label>
+            <p class="api-key-current" id="apiKeyCurrent"></p>
+            <p class="error" id="apiKeyError"></p>
+            <div class="dialog-actions">
+              <button type="button" class="text-button" onclick="closeApiKeyDialog()">キャンセル</button>
+              <button type="button" class="secondary" onclick="clearApiKey()">削除</button>
+              <button type="button" class="primary" onclick="saveApiKey()">保存</button>
+            </div>
+          </form>
+        </dialog>
+        <div id="pdfHistory" class="pdf-history"></div>
+      </div>
+
       <p class="error" id="parseError"></p>
     </section>
 
@@ -495,6 +501,33 @@ function escapeHtml(value) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 }
+
+// ── tab switching ─────────────────────────────────────────────────
+
+function activateTab(tabId) {
+  document.querySelectorAll(".tab").forEach(btn => {
+    const isActive = btn.id === tabId;
+    btn.classList.toggle("tab-active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
+    btn.tabIndex = isActive ? 0 : -1;
+    const panel = document.getElementById(btn.getAttribute("aria-controls"));
+    if (panel) panel.hidden = !isActive;
+  });
+  const err = document.getElementById("parseError");
+  if (err) err.textContent = "";
+}
+
+document.getElementById("tabDocxBtn").addEventListener("click", () => activateTab("tabDocxBtn"));
+document.getElementById("tabPdfBtn").addEventListener("click", () => activateTab("tabPdfBtn"));
+
+document.querySelector(".tabs").addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const tabs = [...document.querySelectorAll(".tab")];
+  const idx = tabs.findIndex(t => t.classList.contains("tab-active"));
+  const next = e.key === "ArrowRight" ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+  tabs[next].focus();
+  activateTab(tabs[next].id);
+});
 </script>
 </body>
 </html>

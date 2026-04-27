@@ -166,31 +166,48 @@ button {
   color: #cf222e;
 }
 
-.input-method-label {
-  margin: 18px 0 8px;
-  font-size: 14px;
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid #d8dee4;
+  margin: 0 0 16px;
+}
+
+.tab {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 10px 16px;
+  font: inherit;
   color: #57606a;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  border-radius: 6px 6px 0 0;
+}
+
+.tab:hover {
+  color: #0969da;
+  background: #f6f8fa;
+}
+
+.tab.tab-active {
+  color: #0969da;
+  border-bottom-color: #0969da;
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: 2px;
+}
+
+.tab-panel[hidden] {
+  display: none;
 }
 
 .pdf-drop {
   background: #f6f8fa;
-}
-
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 18px 0;
-  color: #8c959f;
-  font-size: 13px;
-}
-
-.divider::before,
-.divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: #d8dee4;
 }
 
 .merge-bar {
@@ -357,5 +374,10 @@ button {
 @media (max-width: 720px) {
   .grid {
     grid-template-columns: 1fr;
+  }
+
+  .tab {
+    padding: 10px 12px;
+    font-size: 13px;
   }
 }
